@@ -75,6 +75,7 @@ from .generation import (
     update_instructions,
 )
 from .speech_handle import SpeechHandle
+from .backchannel_filter import BackchannelFilter
 
 if TYPE_CHECKING:
     from ..llm import mcp
@@ -163,6 +164,11 @@ class AgentActivity(RecognitionHooks):
 
         # speeches that audio playout finished but not done because of tool calls
         self._background_speeches: set[SpeechHandle] = set()
+
+        self._backchannel_filter = BackchannelFilter(
+            ignore_words=sess.options.backchannel_ignore_words,
+            interrupt_words=sess.options.backchannel_interrupt_words,
+        )
 
     def _validate_turn_detection(
         self, turn_detection: TurnDetectionMode | None
@@ -1173,6 +1179,14 @@ class AgentActivity(RecognitionHooks):
         if isinstance(self.llm, llm.RealtimeModel) and self.llm.capabilities.turn_detection:
             # ignore if realtime model has turn detection enabled
             return
+        if self._audio_recognition is not None:
+            transcript = self._audio_recognition.current_transcript
+            agent_is_speaking = (
+                self._current_speech is not None
+                and not self._current_speech.interrupted
+            )
+            if not self._backchannel_filter.should_interrupt(transcript, agent_is_speaking):
+                return
 
         if (
             self.stt is not None
